@@ -128,7 +128,7 @@
         "ip": "10.202.30.62"
     },
     {
-        "name": "IOM",
+        "name": "Woodley",
         "ip": "10.202.30.58"
     },
     {
@@ -279,5 +279,37 @@
     {
         "name": "Tassia",
         "ip": "10.202.30.60"
+    },
+    {
+        "name": "Nairobi_West",
+        "ip": "10.202.30.92"
+    },
+    {
+        "name": "Reinha_Rosary_Medical_Clinic",
+        "ip": "10.202.30.91"
+    },
+    {
+        "name": "Radiant_pangani",
+        "ip": "10.202.30.89"
+    },
+    {
+        "name": "Meridian_Equator_Langata",
+        "ip": "10.202.30.86"
+    },
+    {
+        "name": "Pipeline_Nursing",
+        "ip": "10.202.30.87"
+    },
+    {
+        "name": "Karen_Hospital",
+        "ip": "10.202.30.85"
+    },
+    {
+        "name": "St_Patrick",
+        "ip": "10.202.30.83"
+    },
+    {
+        "name": "Fremo_medical_center",
+        "ip": "10.202.30.88"
     }
 ]
