@@ -1,15 +1,63 @@
 <?php
+function runMysqlQuery(string $configFile, string $ip, string $database, string $sql): array
+{
+    $command = [
+        'mysql',
+        "--defaults-file=$configFile",
+        '--batch',
+        '--raw',
+        "--host=$ip",
+        "--database=$database",
+    ];
+    $descriptorSpec = [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+        2 => ['pipe', 'w'],
+    ];
+
+    $process = proc_open($command, $descriptorSpec, $pipes);
+    if (!is_resource($process)) {
+        throw new RuntimeException('Unable to start the mysql client.');
+    }
+
+    fwrite($pipes[0], $sql);
+    fclose($pipes[0]);
+
+    $stdout = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[2]);
+
+    return [
+        'exit_code' => proc_close($process),
+        'stdout' => $stdout === false ? '' : $stdout,
+        'stderr' => $stderr === false ? '' : $stderr,
+    ];
+}
+
 try {
     // Check command line arguments
-    if ($argc < 3) {
-        echo "Usage: php this_file.php <file_path> <database_name> [ip_address]\n";
+    if ($argc < 4) {
+        echo "Usage: php script.php <file_path> <database_name> <output_dir> [ip_address]\n";
         echo "  file_path: Path to SQL file\n";
         echo "  database_name: Name of the database to connect to\n";
+        echo "  output_dir: Required directory where CSV files will be saved\n";
         echo "  ip_address: (Optional) Specific IP address to run query for. If not provided, runs for all sites.\n";
         exit(1);
     }
 
-    $outputDir = "/home/joseph/Documents/test_output/";
+    $outputDir = trim($argv[3]);
+    if ($outputDir === '') {
+        throw new InvalidArgumentException('Output directory cannot be empty.');
+    }
+    $outputDir = rtrim($outputDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+
+    if (!is_dir($outputDir) && !mkdir($outputDir, 0777, true) && !is_dir($outputDir)) {
+        throw new RuntimeException("Unable to create output directory: $outputDir");
+    }
+    if (!is_writable($outputDir)) {
+        throw new RuntimeException("Output directory is not writable: $outputDir");
+    }
 
     // Get the file path from the command line arguments
     $file_path = $argv[1];
@@ -18,7 +66,7 @@ try {
     $database_name = $argv[2];
 
     // Get optional IP address parameter
-    $target_ip = isset($argv[3]) ? $argv[3] : null;
+    $target_ip = isset($argv[4]) ? $argv[4] : null;
 
     // Check if the file exists
     if (!file_exists($file_path)) {
@@ -28,14 +76,14 @@ try {
 
     // Read the contents of the file
     $file_contents = file_get_contents($file_path);
+    if ($file_contents === false) {
+        throw new RuntimeException("Unable to read SQL file: $file_path");
+    }
 
     // Display the contents of the file
     echo "Contents of $file_path:\n";
     echo $file_contents;
     echo "\n" . str_repeat("=", 50) . "\n";
-
-    $dbUser = "dwapi";
-    $dbPassword = "dwapi";
 
     // Read sites.json
     $sites_file = __DIR__ . '/sites.json';
@@ -44,14 +92,19 @@ try {
         exit(1);
     }
 
-    $handle = fopen($sites_file, 'r');
-    $data = fread($handle, filesize($sites_file));
-    fclose($handle);
+    $data = file_get_contents($sites_file);
+    if ($data === false) {
+        throw new RuntimeException("Unable to read sites.json at $sites_file");
+    }
     $sites = json_decode($data, true);
 
-    if ($sites === null) {
-        echo "Error: Failed to parse sites.json\n";
-        exit(1);
+    if (!is_array($sites)) {
+        throw new RuntimeException('Error: Failed to parse sites.json: ' . json_last_error_msg());
+    }
+
+    $configFile = __DIR__ . '/.my.cnf';
+    if (!is_file($configFile) || !is_readable($configFile)) {
+        throw new RuntimeException("MySQL config file not found or not readable: $configFile");
     }
 
     // If IP address is provided, find the specific site
@@ -85,35 +138,22 @@ try {
         echo str_repeat("-", 50) . "\n";
 
         echo "\033[93mRunning query for $name ................: \033[0m\n";
-        $configFile = __DIR__ . '/.my.cnf';
-        $sqlCommand = "mysql --defaults-file=$configFile -h $ip $database_name -e \"" . $file_contents . "\" 2>&1";
+        $result = runMysqlQuery($configFile, $ip, $database_name, $file_contents);
+        $error_output = trim($result['stderr']);
 
-        $return_code = 0;
-        $output = [];
-        exec($sqlCommand, $output, $return_code);
-
-        // Check if output contains 'error' (case-insensitive)
-        $output_text = implode("\n", $output);
-        $has_error = stripos($output_text, 'error') !== false;
-
-        if ($has_error) {
+        if ($result['exit_code'] !== 0) {
             echo "\033[31mError:\033[0m Query failed for $name.\n";
-            $fromError = substr(
-                $output_text,
-                (strpos($output_text, "error") !== false ? strpos($output_text, "error") : strpos($output_text, "ERROR")),
-                900
-            );
-            echo "Error output: $fromError\n";
+            echo 'Error output: ' . ($error_output !== '' ? $error_output : trim($result['stdout'])) . "\n";
+            exit(1);
         } else {
             echo "\033[32mSuccess:\033[0m Query executed successfully for $name.\n";
             // Convert tabs to commas and save to CSV file
-            $csv_content = str_replace("\t", ",", $output_text);
-            file_put_contents("$file.csv", $csv_content);
-
-            if (file_exists("$file.csv")) {
-                $file_size = filesize("$file.csv");
-                echo "Output saved to: $file.csv (Size: $file_size bytes)\n";
+            $csv_content = str_replace("\t", ",", $result['stdout']);
+            $bytes_written = file_put_contents("$file.csv", $csv_content);
+            if ($bytes_written === false) {
+                throw new RuntimeException("Unable to write output file: $file.csv");
             }
+            echo "Output saved to: $file.csv (Size: $bytes_written bytes)\n";
         }
     } else {
         // Run for all sites (original behavior)
@@ -128,31 +168,21 @@ try {
             $name = $site['name'];
             $file = $outputDir . $name;
             echo "\033[93mRunning query for $name ................: \033[0m";
-            $configFile = __DIR__ . '/.my.cnf';
-            $sqlCommand = "mysql --defaults-file=$configFile -h $ip $database_name -e \"" . $file_contents . "\" 2>&1";
+            $result = runMysqlQuery($configFile, $ip, $database_name, $file_contents);
+            $error_output = trim($result['stderr']);
 
-            $return_code = 0;
-            $output = [];
-            exec($sqlCommand, $output, $return_code);
-
-            // Check if output contains 'error' (case-insensitive)
-            $output_text = implode("\n", $output);
-            $has_error = stripos($output_text, 'error') !== false;
-
-            if ($has_error) {
+            if ($result['exit_code'] !== 0) {
                 echo "\033[31mFailed\033[0m\n";
-                $fromError = substr(
-                    $output_text,
-                    (strpos($output_text, "error") !== false ? strpos($output_text, "error") : strpos($output_text, "ERROR")),
-                    900
-                );
-                echo "Error output: $fromError\n";
+                echo 'Error output: ' . ($error_output !== '' ? $error_output : trim($result['stdout'])) . "\n";
                 $failed_count++;
             } else {
                 echo "\033[32mSuccess\033[0m\n";
                 // Convert tabs to commas and save to CSV file
-                $csv_content = str_replace("\t", ",", $output_text);
-                file_put_contents("$file.csv", $csv_content);
+                $csv_content = str_replace("\t", ",", $result['stdout']);
+                $bytes_written = file_put_contents("$file.csv", $csv_content);
+                if ($bytes_written === false) {
+                    throw new RuntimeException("Unable to write output file: $file.csv");
+                }
                 $success_count++;
             }
         }
@@ -163,7 +193,12 @@ try {
         echo "  Total sites: $total_sites\n";
         echo "  Successful: $success_count\n";
         echo "  Failed: $failed_count\n";
+
+        if ($failed_count > 0) {
+            exit(1);
+        }
     }
 } catch (Throwable $th) {
-    echo " \033[31m Error: \033[91m" . $th->getMessage();
+    echo " \033[31m Error: \033[91m" . $th->getMessage() . "\033[0m\n";
+    exit(1);
 }

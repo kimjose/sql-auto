@@ -13,13 +13,16 @@ This PHP script allows you to execute SQL queries against multiple sites or a sp
 
 ### 1. Run Query for All Sites (Original Behavior)
 ```bash
-php script.php path/to/your/query.sql database_name
+php script.php path/to/your/query.sql database_name output_directory
 ```
 
 ### 2. Run Query for Specific Site by IP Address
 ```bash
-php script.php path/to/your/query.sql database_name 10.202.30.5
+php script.php path/to/your/query.sql database_name output_directory 10.202.30.5
 ```
+
+`output_directory` is mandatory. The script creates it if it does not exist and
+writes one CSV file per successful site query. Quote paths that contain spaces.
 
 ### 3. List All Available Sites
 ```bash
@@ -36,19 +39,19 @@ php list_sites.php 10.202.30
 
 ### Example 1: Run query for all sites
 ```bash
-php script.php /path/to/my_query.sql openmrs
+php script.php "/path/to/my query.sql" openmrs "/path/to/output files"
 ```
 This will execute the SQL query against the `openmrs` database on all sites defined in `sites.json`.
 
 ### Example 2: Run query for babadogo site only
 ```bash
-php script.php /path/to/my_query.sql openmrs 10.202.30.5
+php script.php "/path/to/my query.sql" openmrs "/path/to/output files" 10.202.30.5
 ```
 This will:
 1. Look up IP `10.202.30.5` in `sites.json`
 2. Find it corresponds to site name `babadogo`
 3. Execute the query against the `openmrs` database only for the babadogo site
-4. Save output to `/home/joseph/Documents/test_output/babadogo.csv`
+4. Save output to `/path/to/output files/babadogo.csv`
 
 ### Example 3: Find a site's IP address
 ```bash
@@ -67,7 +70,8 @@ Total sites (filtered): 1
 
 ## Output
 
-- Query results are saved as CSV files in `/home/joseph/Documents/test_output/`
+- The output directory is the third required command-line argument
+- Query results are saved as `{site_name}.csv` files in that directory
 - File naming convention: `{site_name}.csv`
 - The script provides colored output showing success/failure status
 
